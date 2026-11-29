@@ -9,6 +9,12 @@ import type { FlowResult, ScheduleFlow } from "./types"
 /** Maximum number of messages in a single QStash batch call. */
 const BATCH_SIZE = 100
 
+/**
+ * Minimum `clothing_items` rows before a user is dispatched.
+ * Users below this threshold never receive a generate-wardrobe-panorama queue message.
+ */
+export const MIN_WARDROBE_PANORAMA_PIECES = 15
+
 export interface GenerateWardrobePanoramaPayload {
   userId: string
 }
@@ -46,10 +52,10 @@ export async function dispatchUsersToPanoramaWorkflow(users: { userId: string }[
 /**
  * Wardrobe panorama flow.
  *
- * 1. Query clothing_items to find users with >= 10 pieces.
+ * 1. Query clothing_items to find users with >= 15 pieces.
  * 2. Keep only users whose wardrobe-update-check cache marker is present.
- * 3. Batch-publish { userId } to the worker-ai-workflows generate-wardrobe-panorama
- *    endpoint via QStash.
+ * 3. Batch-publish { userId } only for those users. Users who fail either
+ *    check never receive a generate-wardrobe-panorama queue message.
  * 4. Report how many messages were dispatched.
  */
 export const generateWardrobePanoramaFlow: ScheduleFlow = {
@@ -60,11 +66,11 @@ export const generateWardrobePanoramaFlow: ScheduleFlow = {
 
     const db = getDb()
     const repo = new SqlUsersRepository(db)
-    const users = await repo.findUsersWithWardrobeSizeAtLeast(10)
+    const users = await repo.findUsersWithWardrobeSizeAtLeast(MIN_WARDROBE_PANORAMA_PIECES)
     log.info("Eligible users fetched", { count: users.length })
 
     if (users.length === 0) {
-      log.warn("No users with >=10 wardrobe pieces found — nothing to dispatch")
+      log.warn("No users with >=15 wardrobe pieces found — nothing to dispatch")
       return { flow: this.name, dispatched: 0 }
     }
 

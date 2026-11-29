@@ -26,7 +26,10 @@ vi.mock("../../src/lib/cache/wardrobe-panorama-cache", () => ({
   filterUsersWithWardrobeUpdateCheck: mockFilterUsers,
 }))
 
-import { generateWardrobePanoramaFlow } from "../../src/flows/generate-wardrobe-panorama.flow"
+import {
+  generateWardrobePanoramaFlow,
+  MIN_WARDROBE_PANORAMA_PIECES,
+} from "../../src/flows/generate-wardrobe-panorama.flow"
 
 describe("generateWardrobePanoramaFlow", () => {
   beforeEach(() => {
@@ -39,12 +42,22 @@ describe("generateWardrobePanoramaFlow", () => {
     expect(generateWardrobePanoramaFlow.name).toBe("generate-wardrobe-panorama")
   })
 
+  it("queries users with at least 15 clothing items", async () => {
+    mockFindUsers.mockResolvedValueOnce([])
+
+    await generateWardrobePanoramaFlow.run()
+
+    expect(MIN_WARDROBE_PANORAMA_PIECES).toBe(15)
+    expect(mockFindUsers).toHaveBeenCalledWith(15)
+  })
+
   it("returns dispatched: 0 and does not dispatch when no eligible users", async () => {
     mockFindUsers.mockResolvedValueOnce([])
 
     const result = await generateWardrobePanoramaFlow.run()
 
     expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 0 })
+    expect(mockFindUsers).toHaveBeenCalledWith(15)
     expect(mockFilterUsers).not.toHaveBeenCalled()
     expect(mockBatchJSON).not.toHaveBeenCalled()
   })
@@ -56,6 +69,7 @@ describe("generateWardrobePanoramaFlow", () => {
     const result = await generateWardrobePanoramaFlow.run()
 
     expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 0 })
+    expect(mockFindUsers).toHaveBeenCalledWith(15)
     expect(mockFilterUsers).toHaveBeenCalledWith([{ userId: "uuid-1" }, { userId: "uuid-2" }])
     expect(mockBatchJSON).not.toHaveBeenCalled()
   })
@@ -69,6 +83,7 @@ describe("generateWardrobePanoramaFlow", () => {
     const result = await generateWardrobePanoramaFlow.run()
 
     expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 1 })
+    expect(mockFindUsers).toHaveBeenCalledWith(15)
     expect(mockFilterUsers).toHaveBeenCalledWith(eligibleUsers)
     expect(mockBatchJSON).toHaveBeenCalledOnce()
   })
@@ -77,5 +92,6 @@ describe("generateWardrobePanoramaFlow", () => {
     mockFindUsers.mockRejectedValueOnce(new Error("DB connection failed"))
 
     await expect(generateWardrobePanoramaFlow.run()).rejects.toThrow("DB connection failed")
+    expect(mockFindUsers).toHaveBeenCalledWith(15)
   })
 })

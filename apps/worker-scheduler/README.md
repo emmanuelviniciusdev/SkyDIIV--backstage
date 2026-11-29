@@ -79,14 +79,14 @@ Returns `{ flow: "weekly-outfits", dispatched: <count> }`.
 **Downstream:** `POST /generate-wardrobe-panorama` on `worker-ai-workflows`  
 **Workflow doc:** [WARDROBE_PANORAMA_WORKFLOW.md](../worker-ai-workflows/docs/WARDROBE_PANORAMA_WORKFLOW.md)
 
-1. Queries users with at least **10** clothing items in `clothing_items`
+1. Queries users with at least **15** clothing items in `clothing_items`
 2. Keeps only users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present (set by the web app when the wardrobe changes)
 3. Publishes one signed queue message per filtered user (`{ userId }`) to `{WORKER_AI_WORKFLOWS_URL}/generate-wardrobe-panorama`
 4. Messages are batched in groups of 100
 
 Returns `{ flow: "generate-wardrobe-panorama", dispatched: <count> }`.
 
-> The downstream workflow still re-checks the cache marker at step 1 as a safety gate. Ad-hoc triggers that bypass the scheduler are also gated there.
+> The flow does not publish a queue message unless both conditions hold. Users under 15 pieces are never dispatched; the update marker stays until a later Thursday when the wardrobe is large enough. The downstream workflow still re-checks the cache marker at step 1 as a safety gate.
 
 ### `neon-database-snapshot`
 

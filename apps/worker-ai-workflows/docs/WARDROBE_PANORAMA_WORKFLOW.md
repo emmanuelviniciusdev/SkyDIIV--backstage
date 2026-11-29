@@ -19,7 +19,7 @@ The **generate-wardrobe-panorama** workflow produces a personalized **markdown p
 **Endpoint:** `POST /generate-wardrobe-panorama`  
 **Payload:** `{ "userId": "<uuid>" }`
 
-The workflow operates on **one user at a time**. A dispatched message does **not** guarantee execution: step 1 exits early unless the web app has set a cache marker indicating the wardrobe changed. In production, the scheduler publishes messages only for users with that marker; ad-hoc triggers are still gated at step 1.
+The workflow operates on **one user at a time**. A dispatched message does **not** guarantee execution: step 1 exits early unless the web app has set a cache marker indicating the wardrobe changed. In production, the scheduler publishes messages only for users with that marker **and** at least **15** clothing items. Users who do not meet both requirements never receive a queue message.
 
 ---
 
@@ -103,21 +103,21 @@ In the current setup, `worker-scheduler` acts as the bulk entry point:
 
 1. An external **scheduled job** calls a weekday endpoint on the scheduler worker (today: `POST /schedule/every-thursday`).
 2. The scheduler verifies the request signature, resolves the flow registered for that weekday, and runs `generateWardrobePanoramaFlow`.
-3. The flow queries users with at least **10 clothing items**, keeps only those with the wardrobe-update cache marker, and publishes one queue message per filtered user to the workflow endpoint.
+3. The flow queries users with at least **15 clothing items**, keeps only those with the wardrobe-update cache marker, and publishes one queue message per filtered user. It does **not** publish for users who fail either check.
 
 The weekday, schedule expression, and endpoint are configured in the external scheduler and the scheduler's flow registry — not in this workflow. Changing the schedule does not require changes to `generate-wardrobe-panorama`.
 
 ### Eligible users (scheduler)
 
-The scheduler selects users who have at least **10** rows in `clothing_items`. This is a throughput filter — it avoids considering wardrobes too small to produce a meaningful panorama.
+The scheduler selects users who have at least **15** rows in `clothing_items`. This avoids considering wardrobes too small to produce a meaningful panorama.
 
-It then filters that set to users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present (set by the web app when the wardrobe changes). Only those users receive a queue message.
+It then filters that set to users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present (set by the web app when the wardrobe changes). Only users who meet **both** requirements receive a queue message. Users under 15 pieces are never dispatched, so the update marker stays until a later Thursday when the wardrobe is large enough.
 
-The workflow still re-checks the marker at step 1 as a safety gate (e.g. for ad-hoc triggers or races between dispatch and execution).
+The workflow still re-checks the marker at step 1 as a safety gate (e.g. for ad-hoc triggers or races between dispatch and execution). It does not re-count clothing items.
 
 ### Message dispatch
 
-```21:43:apps/worker-scheduler/src/flows/generate-wardrobe-panorama.flow.ts
+```29:50:apps/worker-scheduler/src/flows/generate-wardrobe-panorama.flow.ts
 export async function dispatchUsersToPanoramaWorkflow(users: { userId: string }[]): Promise<number> {
   // ...
   const messages = batch.map((user) => ({
@@ -143,7 +143,7 @@ curl -X POST https://<worker-origin>/generate-wardrobe-panorama \
   -d '{"userId": "<USER_ID>"}'
 ```
 
-Ensure the wardrobe-update cache marker exists for the user, or step 1 will exit immediately.
+Ensure the wardrobe-update cache marker exists for the user, or step 1 will exit immediately. Production dispatch already requires at least 15 clothing items; an ad-hoc POST is not size-gated.
 
 ---
 
@@ -201,7 +201,7 @@ Loads data and assembles the language model prompt via `buildWardrobePanoramaPro
 
 **Parallel fetches:** locale, user profile, preferences, shopping preferences, and wardrobe are loaded concurrently.
 
-**Soft handling:** Missing preferences use locale-specific fallback text in the prompt. An empty wardrobe is represented with a localized "no items" string — the step does not throw. (In practice, the scheduler only dispatches users with ≥10 pieces.) Missing shopping preferences still allow enqueue (sizes/gender published as `null`).
+**Soft handling:** Missing preferences use locale-specific fallback text in the prompt. An empty wardrobe is represented with a localized "no items" string — the step does not throw. (In practice, the scheduler only dispatches users with ≥15 pieces.) Missing shopping preferences still allow enqueue (sizes/gender published as `null`).
 
 **Outputs passed to later steps:**
 
@@ -455,6 +455,10 @@ flowchart LR
     subgraph noop["No-op exit"]
         C1["No marker"] --> C2["Scheduler dispatches message"] --> C3["Step 1 exits (no-op)"]
     end
+
+    subgraph unpublished["Not published"]
+        D1["Fewer than 15 pieces"] --> D2["Scheduler skips user"] --> D3["No queue message; marker stays"]
+    end
 ```
 
 ---
@@ -517,6 +521,8 @@ This workflow does **not** use object storage, the image service binding, or Clo
 Safe to re-run for the same `userId` when the update marker is present. The save step updates the existing `wardrobe_panorama` row rather than creating duplicates.
 
 After a successful run, step 5 deletes the update marker. The panorama will not regenerate on the next scheduled dispatch unless the web app sets the marker again (i.e., the user changes their wardrobe).
+
+The scheduler does not publish a message for users with fewer than 15 clothing items. Their update marker is left in place, so a later Thursday can dispatch once the wardrobe is large enough.
 
 ### Logging
 
@@ -617,9 +623,9 @@ sequenceDiagram
     WEB->>CACHE: SET wardrobe-update-check:{userId}--wardrobe-panorama
 
     CRON->>SCH: POST /schedule/every-<day>
-    SCH->>DB: SELECT users with >= 10 pieces
+    SCH->>DB: SELECT users with >= 15 pieces
     SCH->>CACHE: EXISTS wardrobe-update-check:… (filter)
-    SCH->>MQ: publish [{userId}, …] (marker present only)
+    SCH->>MQ: publish [{userId}, …] (>= 15 pieces and marker present)
     MQ->>WF: POST /generate-wardrobe-panorama {userId}
 
     WF->>CACHE: EXISTS wardrobe-update-check:…
