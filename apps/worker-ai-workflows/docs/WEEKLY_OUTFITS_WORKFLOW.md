@@ -81,13 +81,17 @@ In the current setup, `worker-scheduler` acts as the bulk entry point:
 
 1. An external **scheduled job** calls a weekday endpoint on the worker-scheduler (today: `POST /schedule/every-sunday`).
 2. The scheduler verifies the request signature, resolves the flow registered for that weekday, and runs `weeklyOutfitsFlow`.
-3. The flow queries all users with outfit preferences and publishes one queue message per user to the workflow endpoint.
+3. The flow queries users with outfit preferences, keeps those whose wardrobe meets the SkyDIIV web 2.3.0 minimum, and publishes one queue message per remaining user to the workflow endpoint.
 
 The weekday, schedule expression, and endpoint are configured in the external scheduler and the scheduler's flow registry — not in this workflow. Changing the schedule does not require changes to `generate-weekly-outfits`.
 
 ### Eligible users
 
 The scheduler selects users from `weekly_outfit_preferences` where both `location` and `routine_description` are non-null and non-empty. A row in this table is the opt-in signal for weekly generation.
+
+Before any QStash publish, the scheduler also requires the SkyDIIV web 2.3.0 wardrobe minimum: at least 4 tops, 2 bottoms, and 1 footwear. Counts use `domains.source` (`top`, `bottom`, `footwear`), not the domain display name. Outerwear, dresses, and accessories do not count. A user below that minimum is not published to `POST /generate-weekly-outfits`. Users who meet both the preferences rule and the wardrobe minimum are still published.
+
+`worker-outbox-events` keeps forwarding a `generate-weekly-outfits` outbox payload that the web app has already published. The workflow itself does not re-check the wardrobe minimum; it still runs for every message it receives.
 
 The per-user workflow additionally requires:
 - At least one clothing item in the user's wardrobe

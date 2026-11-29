@@ -66,8 +66,9 @@ The CRON expression, timezone, and which endpoint QStash calls are configured en
 **Workflow doc:** [WEEKLY_OUTFITS_WORKFLOW.md](../worker-ai-workflows/docs/WEEKLY_OUTFITS_WORKFLOW.md)
 
 1. Queries `weekly_outfit_preferences` without decrypting rows. A legacy row (`dek` is null) qualifies when `location` and `routine_description` are both non-null and not `''`. A sealed row qualifies when `encrypted_columns` contains both `location` and `routine_description`. After encryption, an unset location or routine is stored as NULL (and omitted from `encrypted_columns`), so ciphertext is not treated as an opt-in just because it is not an empty string.
-2. Publishes one signed queue message per eligible user (`{ userId }`) to `{WORKER_AI_WORKFLOWS_URL}/generate-weekly-outfits`
-3. Messages are batched in groups of 100
+2. Keeps only users whose wardrobe meets the SkyDIIV web 2.3.0 minimum: at least **4** tops, **2** bottoms, and **1** footwear. Counts use `domains.source` (`top`, `bottom`, `footwear`), not the domain display name. Outerwear, dresses, and accessories do not count. A user below the minimum is not published to `POST /generate-weekly-outfits`.
+3. Publishes one signed queue message per user who meets both rules (`{ userId }`) to `{WORKER_AI_WORKFLOWS_URL}/generate-weekly-outfits`
+4. Messages are batched in groups of 100
 
 Returns `{ flow: "weekly-outfits", dispatched: <count> }`.
 

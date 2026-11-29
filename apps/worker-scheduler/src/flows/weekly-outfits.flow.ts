@@ -46,10 +46,13 @@ export async function dispatchUsersToWorkflow(users: EligibleUser[]): Promise<nu
 /**
  * Weekly outfits flow.
  *
- * 1. Query weekly_outfit_preferences for all users with preferences defined.
- * 2. Batch-publish { userId } to the worker-ai-workflows generate-weekly-outfits
+ * 1. Query weekly_outfit_preferences for users with location and
+ *    routine_description present (legacy plaintext or sealed columns).
+ * 2. Keep only users whose wardrobe meets the SkyDIIV web 2.3.0 minimum
+ *    (4 tops, 2 bottoms, 1 footwear by domains.source).
+ * 3. Batch-publish { userId } to the worker-ai-workflows generate-weekly-outfits
  *    endpoint via QStash.
- * 3. Report how many messages were dispatched.
+ * 4. Report how many messages were dispatched.
  */
 export const weeklyOutfitsFlow: ScheduleFlow = {
   name: "weekly-outfits",
@@ -60,14 +63,25 @@ export const weeklyOutfitsFlow: ScheduleFlow = {
     const db = getDb()
     const repo = new SqlUsersRepository(db)
     const users = await repo.findUsersWithOutfitPreferences()
-    log.info("Eligible users fetched", { count: users.length })
+    log.info("Users with outfit preferences fetched", { count: users.length })
 
     if (users.length === 0) {
       log.warn("No users with outfit preferences found — nothing to dispatch")
       return { flow: this.name, dispatched: 0 }
     }
 
-    const dispatched = await dispatchUsersToWorkflow(users)
+    const eligible = await repo.filterUsersMeetingWeeklyOutfitWardrobeMinimum(users)
+    log.info("Users meeting wardrobe minimum", {
+      count: eligible.length,
+      skipped: users.length - eligible.length,
+    })
+
+    if (eligible.length === 0) {
+      log.warn("No users meeting wardrobe minimum — nothing to dispatch")
+      return { flow: this.name, dispatched: 0 }
+    }
+
+    const dispatched = await dispatchUsersToWorkflow(eligible)
     log.info("Workflow dispatch complete", { dispatched })
 
     return { flow: this.name, dispatched }
