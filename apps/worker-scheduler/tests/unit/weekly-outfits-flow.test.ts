@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 /**
  * Unit tests for the weekly-outfits flow's run() orchestration.
@@ -35,6 +35,12 @@ describe("weeklyOutfitsFlow", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     process.env.WORKER_AI_WORKFLOWS_URL = "https://worker-ai-workflows.example.workers.dev"
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-07T08:00:00.000Z"))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it("is named weekly-outfits", () => {
@@ -73,11 +79,13 @@ describe("weeklyOutfitsFlow", () => {
     expect(result).toEqual({ flow: "weekly-outfits", dispatched: 1 })
     expect(mockFilterWardrobe).toHaveBeenCalledWith(eligibleUsers)
     expect(mockBatchJSON).toHaveBeenCalledOnce()
-    const [messages] = mockBatchJSON.mock.calls[0] as [Array<{ url: string; body: { userId: string } }>]
+    const [messages] = mockBatchJSON.mock.calls[0] as [
+      Array<{ url: string; body: { userId: string; weekStart: string } }>,
+    ]
     expect(messages).toEqual([
       expect.objectContaining({
         url: "https://worker-ai-workflows.example.workers.dev/generate-weekly-outfits",
-        body: { userId: "uuid-at-min" },
+        body: { userId: "uuid-at-min", weekStart: "2026-06-07" },
       }),
     ])
   })

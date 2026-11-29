@@ -7,16 +7,12 @@ import { invalidateWeeklyOutfitsCacheStep } from "./steps/invalidate-weekly-outf
 import { setWeeklyOutfitsNotificationStep } from "./steps/set-weekly-outfits-notification"
 import { resetDbClients } from "../../lib/db/client"
 import { createLogger } from "../../lib/logger"
+import { resolveWeekStartDate } from "../../lib/week-start"
 
 export interface GenerateWeeklyOutfitsPayload {
   userId: string
-}
-
-function getCurrentWeekStartDate(): string {
-  const now = new Date()
-  const dayOfWeek = now.getUTCDay()
-  const sundayMs = now.getTime() - dayOfWeek * 24 * 60 * 60 * 1000
-  return new Date(sundayMs).toISOString().split("T")[0]
+  /** UTC Sunday of the target week (`YYYY-MM-DD`). Optional for ad-hoc runs. */
+  weekStart?: string
 }
 
 /**
@@ -36,7 +32,7 @@ function getCurrentWeekStartDate(): string {
  */
 export const generateWeeklyOutfitsWorkflow = createWorkflow<GenerateWeeklyOutfitsPayload, void>(
   async (context) => {
-    const { userId } = context.requestPayload
+    const { userId, weekStart } = context.requestPayload
     const log = createLogger("workflow", userId)
 
     if (!userId) {
@@ -44,7 +40,15 @@ export const generateWeeklyOutfitsWorkflow = createWorkflow<GenerateWeeklyOutfit
       throw new Error("Workflow payload must include a non-empty userId")
     }
 
-    log.info("Workflow started")
+    let weekStartDate: string
+    try {
+      weekStartDate = resolveWeekStartDate(weekStart)
+    } catch (err) {
+      log.error("Invalid weekStart in workflow payload", { weekStart, error: String(err) })
+      throw err
+    }
+
+    log.info("Workflow started", { weekStartDate })
 
     // Reset DB singletons so they pick up the bindings injected in index.ts.
     resetDbClients()
@@ -53,7 +57,6 @@ export const generateWeeklyOutfitsWorkflow = createWorkflow<GenerateWeeklyOutfit
     // ── Step 1: Build prompt ────────────────────────────────────────────────
     log.info("Starting step: build-prompt")
     const promptData = await context.run("build-prompt", async () => {
-      const weekStartDate = getCurrentWeekStartDate()
       return buildPromptStep(userId, weekStartDate)
     })
     log.info("Step completed: build-prompt", {

@@ -24,9 +24,12 @@ describe("dispatchUsersToWorkflow", () => {
     resetQStashClients()
     process.env.WORKER_AI_WORKFLOWS_URL = "https://worker.example.com"
     process.env.QSTASH_TOKEN = "test-token"
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-07T08:00:00.000Z"))
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     delete process.env.WORKER_AI_WORKFLOWS_URL
     delete process.env.QSTASH_TOKEN
   })
@@ -46,10 +49,24 @@ describe("dispatchUsersToWorkflow", () => {
     expect(result).toBe(2)
     expect(mockBatchJSON).toHaveBeenCalledTimes(1)
 
-    const [messages] = mockBatchJSON.mock.calls[0] as [Array<{ url: string; body: { userId: string } }>]
+    const [messages] = mockBatchJSON.mock.calls[0] as [
+      Array<{ url: string; body: { userId: string; weekStart: string } }>,
+    ]
     expect(messages).toHaveLength(2)
-    expect(messages[0]!.body).toEqual({ userId: "a" })
+    expect(messages[0]!.body).toEqual({ userId: "a", weekStart: "2026-06-07" })
     expect(messages[0]!.url).toBe("https://worker.example.com/generate-weekly-outfits")
+  })
+
+  it("includes the current week's UTC Sunday so a delayed Monday dispatch stays on that week", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-08T02:00:00.000Z"))
+    mockBatchJSON.mockResolvedValue([])
+    const users: EligibleUser[] = [{ userId: "a" }]
+
+    await dispatchUsersToWorkflow(users)
+
+    const [messages] = mockBatchJSON.mock.calls[0] as [Array<{ body: { weekStart: string } }>]
+    expect(messages[0]!.body.weekStart).toBe("2026-06-07")
   })
 
   it("throws when WORKER_AI_WORKFLOWS_URL is not set", async () => {

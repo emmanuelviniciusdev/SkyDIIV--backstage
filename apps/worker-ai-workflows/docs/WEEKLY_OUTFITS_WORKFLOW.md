@@ -6,7 +6,7 @@ This document describes the **generate-weekly-outfits** workflow end to end: how
 
 ## Overview
 
-The **generate-weekly-outfits** workflow produces a full week of AI-curated outfit suggestions (Sunday through Saturday) for a single user. Given a `userId`, it:
+The **generate-weekly-outfits** workflow produces a full week of AI-curated outfit suggestions (Sunday through Saturday) for a single user. Given a `userId` and optional `weekStart`, it:
 
 1. Selects clothing items from the user's existing wardrobe using a language model
 2. Persists the outfits with creative-board layout positions on `outfit_items`
@@ -15,7 +15,7 @@ The **generate-weekly-outfits** workflow produces a full week of AI-curated outf
 
 **Hosted in:** `worker-ai-workflows` (workflow worker)  
 **Endpoint:** `POST /generate-weekly-outfits`  
-**Payload:** `{ "userId": "<uuid>" }`
+**Payload:** `{ "userId": "<uuid>", "weekStart": "<YYYY-MM-DD>" }` — `weekStart` is the UTC Sunday of the target week. SkyDIIV web 2.3.0 `POST /api/weekly-outfits` and the Sunday scheduler both send it. When omitted, the workflow uses the current UTC Sunday.
 
 The workflow operates on **one user at a time**. In production it is typically invoked by `worker-scheduler`, which queries eligible users and dispatches one message per user through a message queue — but it can also be triggered ad hoc by POSTing directly to the endpoint (see [Triggering and Scheduling](#triggering-and-scheduling)).
 
@@ -73,7 +73,7 @@ graph TD
 
 ## Triggering and Scheduling
 
-The workflow itself only requires a signed `POST /generate-weekly-outfits` with a `userId`. How and when those requests are produced is configured outside this worker.
+The workflow itself only requires a signed `POST /generate-weekly-outfits` with a `userId`. `weekStart` is optional for ad-hoc runs. How and when those requests are produced is configured outside this worker.
 
 ### Scheduled dispatch (via worker-scheduler)
 
@@ -81,7 +81,7 @@ In the current setup, `worker-scheduler` acts as the bulk entry point:
 
 1. An external **scheduled job** calls a weekday endpoint on the worker-scheduler (today: `POST /schedule/every-sunday`).
 2. The scheduler verifies the request signature, resolves the flow registered for that weekday, and runs `weeklyOutfitsFlow`.
-3. The flow queries users with outfit preferences, keeps those whose wardrobe meets the SkyDIIV web 2.3.0 minimum, and publishes one queue message per remaining user to the workflow endpoint.
+3. The flow queries users with outfit preferences, keeps those whose wardrobe meets the SkyDIIV web 2.3.0 minimum, and publishes one queue message per remaining user (`{ userId, weekStart }`) to the workflow endpoint. `weekStart` is the UTC Sunday of the week the scheduler dispatched, so a delayed QStash delivery still generates that week.
 
 The weekday, schedule expression, and endpoint are configured in the external scheduler and the scheduler's flow registry — not in this workflow. Changing the schedule does not require changes to `generate-weekly-outfits`.
 
@@ -91,7 +91,7 @@ The scheduler selects users from `weekly_outfit_preferences` where both `locatio
 
 Before any QStash publish, the scheduler also requires the SkyDIIV web 2.3.0 wardrobe minimum: at least 4 tops, 2 bottoms, and 1 footwear. Counts use `domains.source` (`top`, `bottom`, `footwear`), not the domain display name. Outerwear, dresses, and accessories do not count. A user below that minimum is not published to `POST /generate-weekly-outfits`. Users who meet both the preferences rule and the wardrobe minimum are still published.
 
-`worker-outbox-events` keeps forwarding a `generate-weekly-outfits` outbox payload that the web app has already published. The workflow itself does not re-check the wardrobe minimum; it still runs for every message it receives.
+`worker-outbox-events` keeps forwarding a `generate-weekly-outfits` outbox payload that the web app has already published (`{ userId, weekStart }` from SkyDIIV web 2.3.0 `POST /api/weekly-outfits`). The workflow itself does not re-check the wardrobe minimum; it still runs for every message it receives.
 
 The per-user workflow additionally requires:
 - At least one clothing item in the user's wardrobe
@@ -99,12 +99,15 @@ The per-user workflow additionally requires:
 
 ### Message dispatch
 
-```22:44:apps/worker-scheduler/src/flows/weekly-outfits.flow.ts
-export async function dispatchUsersToWorkflow(users: EligibleUser[]): Promise<number> {
+```26:49:apps/worker-scheduler/src/flows/weekly-outfits.flow.ts
+export async function dispatchUsersToWorkflow(
+  users: EligibleUser[],
+  weekStart: string = getCurrentWeekStartDate(),
+): Promise<number> {
   // ...
   const messages = batch.map((user) => ({
     url: workerUrl,
-    body: { userId: user.userId } satisfies GenerateWeeklyOutfitsPayload,
+    body: { userId: user.userId, weekStart } satisfies GenerateWeeklyOutfitsPayload,
     headers: { "Content-Type": "application/json" },
   }))
   await client.batchJSON(messages)
@@ -122,7 +125,7 @@ For local development or debugging, POST directly to the workflow endpoint (requ
 ```bash
 curl -X POST https://<worker-origin>/generate-weekly-outfits \
   -H "Content-Type: application/json" \
-  -d '{"userId": "<USER_ID>"}'
+  -d '{"userId": "<USER_ID>", "weekStart": "2026-06-07"}'
 ```
 
 ---
@@ -138,18 +141,15 @@ At the start of every run, `resetDbClients()` clears the database connection sin
 
 ### Week start date
 
-The target week is always anchored to **Sunday UTC**:
+The target week is always anchored to **Sunday UTC** (`YYYY-MM-DD`), matching SkyDIIV web 2.3.0 `getWeekStartKey()`.
 
-```15:20:apps/worker-ai-workflows/src/workflows/generate-weekly-outfits/workflow.ts
-function getCurrentWeekStartDate(): string {
-  const now = new Date()
-  const dayOfWeek = now.getUTCDay()
-  const sundayMs = now.getTime() - dayOfWeek * 24 * 60 * 60 * 1000
-  return new Date(sundayMs).toISOString().split("T")[0]
-}
-```
+When `weekStart` is present on the payload it is used as-is. It must be `YYYY-MM-DD` and a Sunday in UTC; otherwise the run fails before any durable step. When `weekStart` is absent (ad-hoc POSTs), the workflow uses the current UTC Sunday.
 
-Re-running mid-week regenerates the **entire current week** (Sunday–Saturday), not just remaining days.
+That date is the forecast start, `weekly_outfits.week_start_date`, and the Redis cache key `weekly-outfits:{userId}:{weekStart}`.
+
+Stamping `weekStart` on the enqueue (web outbox or Sunday scheduler) keeps a delayed run on the week it was queued for instead of sliding to the Sunday of “now”.
+
+Re-running for the same `weekStart` regenerates that **entire week** (Sunday–Saturday), not just remaining days.
 
 ---
 
@@ -494,6 +494,7 @@ GitHub environment **variables** (not secrets): `R2_BUCKET`, `R2_PUBLIC_URL` —
 | Step | Fatal? | Notes |
 |---|---|---|
 | Missing `userId` in payload | ✅ Fatal | Throws before any step runs |
+| Invalid `weekStart` in payload | ✅ Fatal | Present but not `YYYY-MM-DD` or not a Sunday in UTC |
 | No preferences / empty wardrobe | ✅ Fatal | Step 1 throws |
 | Weather API failure | ❌ Non-fatal | Continues without forecast data |
 | Language model failure / bad JSON | ✅ Fatal | Step 2 throws; prior step not re-run on retry |
@@ -549,12 +550,15 @@ apps/worker-ai-workflows/
 │       ├── prompt/                                       # Weekly-outfits builder + JSON parser
 │       ├── llm/                                          # Language model provider
 │       ├── weather/                                      # Weather API provider
-│       └── cache/                                        # Cache client + key helpers
+│       ├── cache/                                        # Cache client + key helpers
+│       └── week-start.ts                                 # UTC Sunday resolve + fallback
 
 apps/worker-scheduler/
-└── src/flows/
-    ├── registry.ts                                       # weekday → weeklyOutfitsFlow
-    └── weekly-outfits.flow.ts                            # User query + message dispatch
+└── src/
+    ├── lib/week-start.ts                                 # UTC Sunday stamped on Sunday dispatch
+    └── flows/
+        ├── registry.ts                                   # weekday → weeklyOutfitsFlow
+        └── weekly-outfits.flow.ts                        # User query + message dispatch
 ```
 
 ---
@@ -565,6 +569,8 @@ Unit and integration tests cover the workflow's critical paths:
 
 | Test file | Coverage |
 |---|---|
+| `tests/unit/week-start.test.ts` | Payload `weekStart` validation and current-UTC-Sunday fallback |
+| `tests/unit/generate-weekly-outfits-workflow.test.ts` | Workflow uses payload `weekStart` (or current Sunday) before steps |
 | `tests/integration/workflow-steps.test.ts` | End-to-end data flow through steps 1–4 (mocked externals) |
 | `tests/unit/prompt-builder.test.ts` | Prompt construction and response parsing |
 | `tests/unit/board-layout.test.ts` | Flat-lay collage layout by piece type + export bounds |
@@ -574,7 +580,9 @@ Unit and integration tests cover the workflow's critical paths:
 | `tests/unit/invalidate-weekly-outfits-cache-step.test.ts` | Step 5 behavior |
 | `tests/unit/set-weekly-outfits-notification-step.test.ts` | Step 6 behavior |
 | `tests/unit/workflows-registry.test.ts` | Endpoint registration |
-| `apps/worker-scheduler/tests/unit/weekly-outfits-flow.test.ts` | Scheduler fan-out |
+| `apps/worker-scheduler/tests/unit/week-start.test.ts` | Scheduler UTC Sunday calculation |
+| `apps/worker-scheduler/tests/unit/weekly-outfits-flow.test.ts` | Scheduler fan-out includes `weekStart` |
+| `apps/worker-scheduler/tests/unit/dispatch.test.ts` | QStash batch payload includes `weekStart` |
 
 Run from `apps/worker-ai-workflows/`:
 
@@ -601,8 +609,8 @@ sequenceDiagram
 
     CRON->>SCH: POST /schedule/every-<day>
     SCH->>DB: SELECT eligible user_ids
-    SCH->>MQ: publish [{userId}, …]
-    MQ->>WF: POST /generate-weekly-outfits {userId}
+    SCH->>MQ: publish [{userId, weekStart}, …]
+    MQ->>WF: POST /generate-weekly-outfits {userId, weekStart}
 
     WF->>DB: read app_preferences + preferences + wardrobe
     WF->>WF: resolveUserLocale + fetch weather forecast
