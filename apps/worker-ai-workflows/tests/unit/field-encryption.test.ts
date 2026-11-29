@@ -156,8 +156,10 @@ describe("field encryption", () => {
     expect(sealed.encryptedColumns).not.toContain("preferred_name")
     expect(sealed.encryptedColumns).not.toContain("profile_picture_url")
     expect(sealed.encryptedColumns).toContain("first_name")
+    expect(sealed.encryptedColumns).toContain("email")
     expect(sealed.values.firstName).not.toBe("Ada")
-    expect(sealed.lookupColumns).toContain("email")
+    expect(sealed.lookupColumns).toContain("email_lookup")
+    expect(sealed.lookupColumns).not.toContain("email")
     expect(sealed.hashes.emailLookup).toBeTruthy()
     expect(sealed.hashes.emailLookup).not.toBe("ada@example.com")
 
@@ -255,7 +257,8 @@ describe("field encryption", () => {
     expect(first.values.email).not.toBe(second.values.email)
     expect(first.values.email).not.toBe("ada@example.com")
     expect(first.hashes.emailLookup).toBe(second.hashes.emailLookup)
-    expect(first.lookupColumns).toEqual(["email"])
+    expect(first.lookupColumns).toEqual(["email_lookup"])
+    expect(first.encryptedColumns).toEqual(["email"])
     expect(normalizeEmail(" Ada@Example.com ")).toBe("ada@example.com")
   })
 

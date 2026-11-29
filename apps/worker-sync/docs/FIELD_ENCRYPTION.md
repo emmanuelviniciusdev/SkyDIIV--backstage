@@ -15,6 +15,8 @@ The envelope matches SkyDIIV web app. Workflow payloads stay plaintext.
 
 Each sealed row stores `dek`, `kek_version`, and `encrypted_columns`. `encrypted_columns` names the columns that currently hold ciphertext. Null listed values stay null and are omitted from that array. `llm_interactions.client_prompt` is stored null and is omitted.
 
+The shared sealer records hash column names in `lookup_columns` (`email_lookup`), matching SkyDIIV web 2.3.2. `encrypted_columns` still lists ciphertext columns (`email`). The HMAC input is unchanged: `users` + NUL + `email` + NUL + normalized email. This worker does not insert user rows today.
+
 A panorama row with `dek` null is legacy plaintext. The next successful content write seals that content.
 
 If the key store cannot supply the KEK version a write needs, the worker does not persist plaintext for that listed column and the operation fails. If a row's `kek_version` is missing from the key store, the read fails and the ciphertext is not sent to the translation LLM.

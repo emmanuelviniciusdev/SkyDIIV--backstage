@@ -13,6 +13,8 @@ import {
  *   table + NUL + column + NUL + row id. DEK wrap has no AAD.
  * - Lookup hash is standard base64 of HMAC-SHA256(lookup key,
  *   UTF-8 of table + NUL + column + NUL + normalized plaintext).
+ * - `lookup_columns` records the hash column name (`email_lookup`), matching
+ *   SkyDIIV web 2.3.2. HMAC still uses the source column (`email`).
  * - Email is trimmed and lowercased before hashing and before it is sealed.
  */
 
@@ -48,6 +50,8 @@ export type EncryptedModelSpec = {
 /**
  * Columns sealed on write. `encrypted_columns` on a row names the fields
  * below that currently hold ciphertext (nulls are omitted).
+ * `lookup_columns` names the hash columns (`email_lookup`), not the source
+ * columns (`email`).
  *
  * Left plaintext so SQL contains / in / orderBy still work:
  * `clothing_items.title`, `outfits.title`, `tags.name`.
@@ -248,7 +252,7 @@ export function sealModelValues(input: {
       column: lookup.column,
       plaintext,
     })
-    lookupColumns.push(lookup.column)
+    lookupColumns.push(lookup.hashColumn)
   }
 
   return {

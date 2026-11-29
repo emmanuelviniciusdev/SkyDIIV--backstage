@@ -153,7 +153,8 @@ def test_user_email_and_names_become_ciphertext_plus_email_lookup() -> None:
     assert "email" in row["encrypted_columns"]
     assert "preferred_name" not in row["encrypted_columns"]
     assert row["email_lookup"] not in {None, "ada@example.com", "Ada@Example.com"}
-    assert "email" in row["lookup_columns"]
+    assert "email_lookup" in row["lookup_columns"]
+    assert "email" not in row["lookup_columns"]
     assert "created_by" in row["encrypted_columns"]
     opened = open_model_values(
         table="users",

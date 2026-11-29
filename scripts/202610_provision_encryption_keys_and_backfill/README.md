@@ -136,6 +136,11 @@ workers keep writing their app names. Identifiers without `@` are sealed as-is.
 | `wardrobe_panorama` | `content`, `created_by`, `updated_by` |
 | `tags` | `created_by`, `updated_by` |
 
+`lookup_columns` records the hash column name (`email_lookup`), matching
+SkyDIIV web 2.3.2 — not the sealed source column (`email`).
+`encrypted_columns` still lists ciphertext columns (`email`). The HMAC
+input is unchanged: `users` + NUL + `email` + NUL + normalized email.
+
 Left plaintext: `clothing_items.title`, `outfits.title`, `tags.name`,
 `outbox_events.payload`, `json_search` / `json_result` / `json_listed_product`,
 `weekly_outfits.weather_summary`, `weekly_outfits.description_temperature`,

@@ -7,6 +7,8 @@ Envelope for listed columns. Byte layout shared with SkyDIIV web v2.0.0:
   table + NUL + column + NUL + row id. DEK wrap has no AAD.
 - Lookup hash is standard base64 of HMAC-SHA256(lookup key,
   UTF-8 of table + NUL + column + NUL + normalized plaintext).
+- `lookup_columns` records the hash column name (`email_lookup`), matching
+  SkyDIIV web 2.3.2. HMAC still uses the source column (`email`).
 - Email is trimmed and lowercased before hashing and before it is sealed.
 - Birth date is stored as YYYY-MM-DD (ISO timestamps are sliced at T).
 """
@@ -254,7 +256,7 @@ def seal_model_values(
             column=column,
             plaintext=plaintext,
         )
-        lookup_columns.append(column)
+        lookup_columns.append(hash_name)
 
     return SealedModelValues(
         values=sealed,

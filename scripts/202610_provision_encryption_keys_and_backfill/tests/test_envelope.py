@@ -167,7 +167,8 @@ def test_deterministic_lookup_hash_for_mixed_case_email() -> None:
     assert second.hashes["email_lookup"] == expected
     assert first.values["email"] != second.values["email"]
     assert first.values["email"] != "ada@example.com"
-    assert first.lookup_columns == ["email"]
+    assert first.lookup_columns == ["email_lookup"]
+    assert first.encrypted_columns == ["email"]
     assert first.lookup_key_version == 1
     assert normalize_email("Ada@Example.com") == "ada@example.com"
     assert expected != "ada@example.com"

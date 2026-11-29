@@ -154,7 +154,7 @@ Before sealing `created_by` or `updated_by` on a listed table, the backfill MUST
 
 ### Requirement: User email lookup hash is populated
 
-For each `users` row the backfill seals that has a non-null email, the script MUST set `email_lookup` to the standard base64 HMAC-SHA256 of the lookup key over UTF-8 `users` + NUL + `email` + NUL + normalized email (trimmed, lowercased), MUST record `email` in `lookup_columns`, and MUST set `lookup_key_version` to the current lookup-key version. Rows with null email MUST keep `email_lookup` null and MUST omit `email` from `lookup_columns`. Tables without lookup columns MUST NOT receive `lookup_key_version`.
+For each `users` row the backfill seals that has a non-null email, the script MUST set `email_lookup` to the standard base64 HMAC-SHA256 of the lookup key over UTF-8 `users` + NUL + `email` + NUL + normalized email (trimmed, lowercased), MUST record `email_lookup` in `lookup_columns` (the hash column name, matching SkyDIIV web 2.3.2 — not the sealed source column `email`), and MUST set `lookup_key_version` to the current lookup-key version. Rows with null email MUST keep `email_lookup` null and MUST omit `email_lookup` from `lookup_columns`. Tables without lookup columns MUST NOT receive `lookup_key_version`.
 
 #### Scenario: Email lookup is written with the sealed email
 
@@ -162,7 +162,7 @@ For each `users` row the backfill seals that has a non-null email, the script MU
 - **WHEN** the operator runs backfill
 - **THEN** `email_lookup` is not null
 - **AND** `email_lookup` is not `ada@example.com`
-- **AND** `lookup_columns` includes `email`
+- **AND** `lookup_columns` includes `email_lookup`
 - **AND** `lookup_key_version` is set
 
 ### Requirement: Backfill fails closed without keys and continues after per-row errors
