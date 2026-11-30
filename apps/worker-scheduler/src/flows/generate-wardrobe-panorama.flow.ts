@@ -1,6 +1,7 @@
 import { filterUsersWithWardrobeUpdateCheck } from "../lib/cache/wardrobe-panorama-cache"
 import { getDb } from "../lib/db/client"
 import { SqlUsersRepository } from "../lib/db/users.repository"
+import { SqlOutboxEventsRepository } from "../lib/db/outbox-events.repository"
 import { getQStashClient } from "../lib/qstash"
 import { createLogger } from "../lib/logger"
 import { resolveGenerateWardrobePanoramaUrl } from "../lib/worker-ai-workflows-url"
@@ -12,6 +13,7 @@ const BATCH_SIZE = 100
 /**
  * Minimum `clothing_items` rows before a user is dispatched.
  * Users below this threshold never receive a generate-wardrobe-panorama queue message.
+ * First generation (no panorama yet) is published by the web app via outbox.
  */
 export const MIN_WARDROBE_PANORAMA_PIECES = 15
 
@@ -50,13 +52,16 @@ export async function dispatchUsersToPanoramaWorkflow(users: { userId: string }[
 }
 
 /**
- * Wardrobe panorama flow.
+ * Wardrobe panorama flow (regenerations only).
  *
  * 1. Query clothing_items to find users with >= 15 pieces.
- * 2. Keep only users whose wardrobe-update-check cache marker is present.
- * 3. Batch-publish { userId } only for those users. Users who fail either
- *    check never receive a generate-wardrobe-panorama queue message.
- * 4. Report how many messages were dispatched.
+ * 2. Keep only users who already have a wardrobe_panorama row. First
+ *    generation is the web app's generate-wardrobe-panorama outbox event.
+ * 3. Keep only users whose wardrobe-update-check cache marker is present.
+ * 4. Drop users who already have a PENDING generate-wardrobe-panorama
+ *    outbox row so worker-outbox-events and this flow cannot both publish.
+ * 5. Batch-publish { userId } only for those users.
+ * 6. Report how many messages were dispatched.
  */
 export const generateWardrobePanoramaFlow: ScheduleFlow = {
   name: "generate-wardrobe-panorama",
@@ -66,6 +71,7 @@ export const generateWardrobePanoramaFlow: ScheduleFlow = {
 
     const db = getDb()
     const repo = new SqlUsersRepository(db)
+    const outboxRepo = new SqlOutboxEventsRepository(db)
     const users = await repo.findUsersWithWardrobeSizeAtLeast(MIN_WARDROBE_PANORAMA_PIECES)
     log.info("Eligible users fetched", { count: users.length })
 
@@ -74,10 +80,21 @@ export const generateWardrobePanoramaFlow: ScheduleFlow = {
       return { flow: this.name, dispatched: 0 }
     }
 
-    const usersWithUpdateMarker = await filterUsersWithWardrobeUpdateCheck(users)
+    const usersWithPanorama = await repo.filterUsersWithExistingWardrobePanorama(users)
+    log.info("Users with existing wardrobe panorama", {
+      count: usersWithPanorama.length,
+      skipped: users.length - usersWithPanorama.length,
+    })
+
+    if (usersWithPanorama.length === 0) {
+      log.warn("No users with an existing wardrobe panorama — nothing to dispatch")
+      return { flow: this.name, dispatched: 0 }
+    }
+
+    const usersWithUpdateMarker = await filterUsersWithWardrobeUpdateCheck(usersWithPanorama)
     log.info("Users with wardrobe update marker", {
       count: usersWithUpdateMarker.length,
-      skipped: users.length - usersWithUpdateMarker.length,
+      skipped: usersWithPanorama.length - usersWithUpdateMarker.length,
     })
 
     if (usersWithUpdateMarker.length === 0) {
@@ -85,7 +102,21 @@ export const generateWardrobePanoramaFlow: ScheduleFlow = {
       return { flow: this.name, dispatched: 0 }
     }
 
-    const dispatched = await dispatchUsersToPanoramaWorkflow(usersWithUpdateMarker)
+    const pendingOutboxUserIds = new Set(await outboxRepo.findPendingGenerateWardrobePanoramaUserIds())
+    const usersToDispatch = usersWithUpdateMarker.filter(
+      (user) => !pendingOutboxUserIds.has(user.userId),
+    )
+    log.info("Users after pending-outbox exclusion", {
+      count: usersToDispatch.length,
+      skipped: usersWithUpdateMarker.length - usersToDispatch.length,
+    })
+
+    if (usersToDispatch.length === 0) {
+      log.warn("All remaining users already have a PENDING generate-wardrobe-panorama outbox event")
+      return { flow: this.name, dispatched: 0 }
+    }
+
+    const dispatched = await dispatchUsersToPanoramaWorkflow(usersToDispatch)
     log.info("Workflow dispatch complete", { dispatched })
 
     return { flow: this.name, dispatched }

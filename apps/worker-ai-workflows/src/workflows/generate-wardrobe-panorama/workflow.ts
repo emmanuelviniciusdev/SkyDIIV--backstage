@@ -34,7 +34,7 @@ export const generateWardrobePanoramaWorkflow = createWorkflow<GenerateWardrobeP
       return checkWardrobeUpdateStep(userId)
     })
     if (!shouldRun) {
-      log.info("Workflow skipped — wardrobe-update-check marker not present")
+      log.info("Workflow skipped — no wardrobe-update-check marker and panorama already exists")
       return
     }
     log.info("Step completed: check-wardrobe-update")

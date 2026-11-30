@@ -51,6 +51,10 @@ export const OUTBOX_ROUTES = {
     eventName: "generate-weekly-outfits",
     brokerName: BROKER_NAMES.QSTASH,
   },
+  GENERATE_WARDROBE_PANORAMA_QSTASH: {
+    eventName: "generate-wardrobe-panorama",
+    brokerName: BROKER_NAMES.QSTASH,
+  },
 } as const
 
 export type OutboxRoute = (typeof OUTBOX_ROUTES)[keyof typeof OUTBOX_ROUTES]
@@ -119,6 +123,15 @@ export async function dispatch(event: OutboxEventRow): Promise<void> {
     ): {
       const client = getQStashClient()
       const url = resolveWorkerAiWorkflowsUrl("/generate-weekly-outfits")
+      await client.publishJSON({ url, body: event.payload })
+      break
+    }
+    case outboxRouteKey(
+      OUTBOX_ROUTES.GENERATE_WARDROBE_PANORAMA_QSTASH.eventName,
+      OUTBOX_ROUTES.GENERATE_WARDROBE_PANORAMA_QSTASH.brokerName,
+    ): {
+      const client = getQStashClient()
+      const url = resolveWorkerAiWorkflowsUrl("/generate-wardrobe-panorama")
       await client.publishJSON({ url, body: event.payload })
       break
     }

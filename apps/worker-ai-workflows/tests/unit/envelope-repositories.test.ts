@@ -234,6 +234,19 @@ describe("sealed repository reads", () => {
     expect(found?.content).toBe("")
     expect(empty.values.content).not.toBe("")
   })
+
+  it("existsForUser is true when a wardrobe_panorama row is present and does not decrypt", async () => {
+    const db = makeSqlMock([{ user_id: "u1" }])
+    await expect(new SqlWardrobePanoramaRepository(db).existsForUser("u1")).resolves.toBe(true)
+    const sql = sqlText(db)
+    expect(sql).toMatch(/FROM wardrobe_panorama/)
+    expect(sql).not.toMatch(/content/)
+  })
+
+  it("existsForUser is false when no wardrobe_panorama row exists", async () => {
+    const db = makeSqlMock([])
+    await expect(new SqlWardrobePanoramaRepository(db).existsForUser("u-missing")).resolves.toBe(false)
+  })
 })
 
 describe("sealed repository writes", () => {

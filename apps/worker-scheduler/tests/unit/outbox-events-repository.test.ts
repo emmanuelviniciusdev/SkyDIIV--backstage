@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { SqlOutboxEventsRepository } from "../../src/lib/db/outbox-events.repository"
+import {
+  GENERATE_WARDROBE_PANORAMA_EVENT_ID,
+  SqlOutboxEventsRepository,
+} from "../../src/lib/db/outbox-events.repository"
 import { DEFAULT_OUTBOX_CATCHUP_MIN_AGE_MINUTES } from "../../src/lib/outbox-catchup-config"
 
 describe("SqlOutboxEventsRepository", () => {
@@ -78,6 +81,28 @@ describe("SqlOutboxEventsRepository", () => {
       const repo = new SqlOutboxEventsRepository(mockDb as never)
 
       await expect(repo.findStalePendingEvents()).rejects.toThrow("DB down")
+    })
+  })
+
+  describe("findPendingGenerateWardrobePanoramaUserIds", () => {
+    it("returns user ids from PENDING generate-wardrobe-panorama payloads", async () => {
+      const mockDb = vi.fn().mockImplementation(() =>
+        Promise.resolve([{ user_id: "user-1" }, { user_id: "user-2" }]),
+      )
+      const repo = new SqlOutboxEventsRepository(mockDb as never)
+
+      const result = await repo.findPendingGenerateWardrobePanoramaUserIds()
+
+      expect(result).toEqual(["user-1", "user-2"])
+      expect(mockDb.mock.calls[0]).toContain(GENERATE_WARDROBE_PANORAMA_EVENT_ID)
+      expect(mockDb.mock.calls[0]).toContain("PENDING")
+    })
+
+    it("returns empty array when no pending panorama outbox rows exist", async () => {
+      const mockDb = vi.fn().mockImplementation(() => Promise.resolve([]))
+      const repo = new SqlOutboxEventsRepository(mockDb as never)
+
+      await expect(repo.findPendingGenerateWardrobePanoramaUserIds()).resolves.toEqual([])
     })
   })
 })

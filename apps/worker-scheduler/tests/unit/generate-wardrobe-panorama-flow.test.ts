@@ -1,8 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-const { mockFindUsers, mockFilterUsers, mockBatchJSON } = vi.hoisted(() => ({
+const {
+  mockFindUsers,
+  mockFilterPanorama,
+  mockFilterUsers,
+  mockPendingOutboxUserIds,
+  mockBatchJSON,
+} = vi.hoisted(() => ({
   mockFindUsers: vi.fn(),
+  mockFilterPanorama: vi.fn(),
   mockFilterUsers: vi.fn(),
+  mockPendingOutboxUserIds: vi.fn(),
   mockBatchJSON: vi.fn(),
 }))
 
@@ -15,6 +23,14 @@ vi.mock("../../src/lib/db/users.repository", () => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   SqlUsersRepository: vi.fn(function (this: any) {
     this.findUsersWithWardrobeSizeAtLeast = mockFindUsers
+    this.filterUsersWithExistingWardrobePanorama = mockFilterPanorama
+  }),
+}))
+
+vi.mock("../../src/lib/db/outbox-events.repository", () => ({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  SqlOutboxEventsRepository: vi.fn(function (this: any) {
+    this.findPendingGenerateWardrobePanoramaUserIds = mockPendingOutboxUserIds
   }),
 }))
 
@@ -35,7 +51,9 @@ describe("generateWardrobePanoramaFlow", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     process.env.WORKER_AI_WORKFLOWS_URL = "https://worker-ai-workflows.example.workers.dev"
+    mockFilterPanorama.mockImplementation(async (users) => users)
     mockFilterUsers.mockImplementation(async (users) => users)
+    mockPendingOutboxUserIds.mockResolvedValue([])
   })
 
   it("is named generate-wardrobe-panorama", () => {
@@ -58,6 +76,19 @@ describe("generateWardrobePanoramaFlow", () => {
 
     expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 0 })
     expect(mockFindUsers).toHaveBeenCalledWith(15)
+    expect(mockFilterPanorama).not.toHaveBeenCalled()
+    expect(mockFilterUsers).not.toHaveBeenCalled()
+    expect(mockBatchJSON).not.toHaveBeenCalled()
+  })
+
+  it("returns dispatched: 0 when no users have an existing panorama", async () => {
+    mockFindUsers.mockResolvedValueOnce([{ userId: "uuid-1" }, { userId: "uuid-2" }])
+    mockFilterPanorama.mockResolvedValueOnce([])
+
+    const result = await generateWardrobePanoramaFlow.run()
+
+    expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 0 })
+    expect(mockFilterPanorama).toHaveBeenCalledWith([{ userId: "uuid-1" }, { userId: "uuid-2" }])
     expect(mockFilterUsers).not.toHaveBeenCalled()
     expect(mockBatchJSON).not.toHaveBeenCalled()
   })
@@ -74,9 +105,23 @@ describe("generateWardrobePanoramaFlow", () => {
     expect(mockBatchJSON).not.toHaveBeenCalled()
   })
 
-  it("dispatches only users with the wardrobe update marker", async () => {
+  it("does not dispatch users who already have a PENDING generate-wardrobe-panorama outbox event", async () => {
+    mockFindUsers.mockResolvedValueOnce([{ userId: "uuid-1" }, { userId: "uuid-2" }])
+    mockPendingOutboxUserIds.mockResolvedValueOnce(["uuid-2"])
+
+    const result = await generateWardrobePanoramaFlow.run()
+
+    expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 1 })
+    expect(mockBatchJSON).toHaveBeenCalledOnce()
+    expect(mockBatchJSON.mock.calls[0]![0]).toEqual([
+      expect.objectContaining({ body: { userId: "uuid-1" } }),
+    ])
+  })
+
+  it("dispatches only users with an existing panorama and the wardrobe update marker", async () => {
     const eligibleUsers = [{ userId: "uuid-1" }, { userId: "uuid-2" }]
     mockFindUsers.mockResolvedValueOnce(eligibleUsers)
+    mockFilterPanorama.mockResolvedValueOnce([{ userId: "uuid-2" }])
     mockFilterUsers.mockResolvedValueOnce([{ userId: "uuid-2" }])
     mockBatchJSON.mockResolvedValueOnce([])
 
@@ -84,7 +129,8 @@ describe("generateWardrobePanoramaFlow", () => {
 
     expect(result).toEqual({ flow: "generate-wardrobe-panorama", dispatched: 1 })
     expect(mockFindUsers).toHaveBeenCalledWith(15)
-    expect(mockFilterUsers).toHaveBeenCalledWith(eligibleUsers)
+    expect(mockFilterPanorama).toHaveBeenCalledWith(eligibleUsers)
+    expect(mockFilterUsers).toHaveBeenCalledWith([{ userId: "uuid-2" }])
     expect(mockBatchJSON).toHaveBeenCalledOnce()
   })
 

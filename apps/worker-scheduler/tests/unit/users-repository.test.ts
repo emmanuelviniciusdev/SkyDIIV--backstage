@@ -129,4 +129,31 @@ describe("SqlUsersRepository", () => {
       expect(WEEKLY_OUTFIT_WARDROBE_MINIMUM).toEqual({ top: 4, bottom: 2, footwear: 1 })
     })
   })
+
+  describe("filterUsersWithExistingWardrobePanorama", () => {
+    it("returns empty and does not query when given no users", async () => {
+      const mockDb = makeSqlMock()
+      const repo = new SqlUsersRepository(mockDb as never)
+
+      const result = await repo.filterUsersWithExistingWardrobePanorama([])
+
+      expect(result).toEqual([])
+      expect(mockDb).not.toHaveBeenCalled()
+    })
+
+    it("keeps only users who already have a wardrobe_panorama row", async () => {
+      const mockDb = makeSqlMock([{ user_id: "uuid-with-panorama" }])
+      const repo = new SqlUsersRepository(mockDb as never)
+
+      const result = await repo.filterUsersWithExistingWardrobePanorama([
+        { userId: "uuid-first-gen" },
+        { userId: "uuid-with-panorama" },
+      ])
+
+      expect(result).toEqual([{ userId: "uuid-with-panorama" }])
+      const sql = flattenSql(mockDb)
+      expect(sql).toMatch(/FROM wardrobe_panorama/)
+      expect(sql).toMatch(/WHERE user_id IN/)
+    })
+  })
 })

@@ -104,4 +104,23 @@ export class SqlUsersRepository implements UsersRepository {
 
     return rows.map((r) => ({ userId: r.user_id }))
   }
+
+  /**
+   * Keeps users who already have a `wardrobe_panorama` row.
+   * First generation is published by the web app via outbox; Thursday only
+   * regenerates existing panoramas so the same user is not dispatched twice.
+   */
+  async filterUsersWithExistingWardrobePanorama(users: EligibleUser[]): Promise<EligibleUser[]> {
+    if (users.length === 0) return []
+
+    const userIds = users.map((user) => user.userId)
+    const rows = await this.db<{ user_id: string }[]>`
+      SELECT user_id
+      FROM wardrobe_panorama
+      WHERE user_id IN ${this.db(userIds)}
+    `
+
+    const existingIds = new Set(rows.map((row) => row.user_id))
+    return users.filter((user) => existingIds.has(user.userId))
+  }
 }

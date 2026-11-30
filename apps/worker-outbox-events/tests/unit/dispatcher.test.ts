@@ -186,6 +186,39 @@ describe("dispatch", () => {
     expect(mockPublishBatchToCloudflareQueue).not.toHaveBeenCalled()
   })
 
+  it("publishes generate-wardrobe-panorama payload to worker-ai-workflows and does not call CF Queues", async () => {
+    mockPublishJSON.mockResolvedValueOnce({})
+    const payload = { userId: "user-9" }
+    const event = makeEvent({
+      event_id: "4e8b1c6a-2f47-4d9e-a3b5-7c1d0e6f8a92",
+      event_name: OUTBOX_ROUTES.GENERATE_WARDROBE_PANORAMA_QSTASH.eventName,
+      broker_name: BROKER_NAMES.QSTASH,
+      payload,
+    })
+
+    await dispatch(event)
+
+    expect(mockPublishJSON).toHaveBeenCalledOnce()
+    expect(mockPublishJSON).toHaveBeenCalledWith({
+      url: "https://worker-ai-workflows.example.workers.dev/generate-wardrobe-panorama",
+      body: payload,
+    })
+    expect(mockPublishBatchToCloudflareQueue).not.toHaveBeenCalled()
+  })
+
+  it("does not treat generate-wardrobe-panorama on CF Queues as a known route", async () => {
+    const event = makeEvent({
+      event_name: OUTBOX_ROUTES.GENERATE_WARDROBE_PANORAMA_QSTASH.eventName,
+      broker_name: BROKER_NAMES.CF_QUEUES,
+    })
+
+    await expect(dispatch(event)).rejects.toThrow(
+      "Unknown outbox route: event_name=generate-wardrobe-panorama, broker_name=CF Queues",
+    )
+    expect(mockPublishJSON).not.toHaveBeenCalled()
+    expect(mockPublishBatchToCloudflareQueue).not.toHaveBeenCalled()
+  })
+
   it("throws when WORKER_AI_WORKFLOWS_URL is not set for generate-search-terms", async () => {
     delete process.env.WORKER_AI_WORKFLOWS_URL
     const event = makeEvent({

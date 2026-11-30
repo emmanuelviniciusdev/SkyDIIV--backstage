@@ -8,7 +8,7 @@ This document describes the **generate-wardrobe-panorama** workflow end to end: 
 
 The **generate-wardrobe-panorama** workflow produces a personalized **markdown panorama** of a user's wardrobe — an editorial-style analysis covering balance, style, and shopping suggestions — and enqueues marketplace scrape search terms via the transactional outbox. Given a `userId`, it:
 
-1. Verifies the web app has marked the wardrobe as needing a refresh
+1. Verifies this is a first generation (no panorama yet) or the web app has marked the wardrobe as needing a refresh
 2. Loads the user's profile, preferences, shopping-size preferences, and wardrobe from the database
 3. Calls a language model to generate the panorama text (user language) plus structured shopping search suggestions (2–5)
 4. Persists the markdown panorama to the database (one record per user, updated on re-run)
@@ -19,7 +19,7 @@ The **generate-wardrobe-panorama** workflow produces a personalized **markdown p
 **Endpoint:** `POST /generate-wardrobe-panorama`  
 **Payload:** `{ "userId": "<uuid>" }`
 
-The workflow operates on **one user at a time**. A dispatched message does **not** guarantee execution: step 1 exits early unless the web app has set a cache marker indicating the wardrobe changed. In production, the scheduler publishes messages only for users with that marker **and** at least **15** clothing items. Users who do not meet both requirements never receive a queue message.
+The workflow operates on **one user at a time**. A dispatched message does **not** guarantee execution: step 1 exits early unless this is a first generation (no `wardrobe_panorama` row) **or** the web app has set a cache marker indicating the wardrobe changed. In production, Thursday regenerations are published only for users who already have a panorama, the update marker, **and** at least **15** clothing items. First generation is published by the SkyDIIV web app as a `generate-wardrobe-panorama` outbox event and routed by `worker-outbox-events`.
 
 ---
 
@@ -95,7 +95,7 @@ Before any generation happens, the SkyDIIV web app must set a cache marker when 
 wardrobe-update-check:{userId}--wardrobe-panorama
 ```
 
-Step 1 checks for this key. If it is absent, the workflow **exits successfully without doing any work**. The scheduler applies the same filter before dispatching, so scheduled runs do not publish messages for users without a pending update. Ad-hoc triggers are still gated here.
+Step 1 checks for this key. If it is absent **and** a `wardrobe_panorama` row already exists, the workflow **exits successfully without doing any work**. First generation (no panorama yet) still runs so the web app's outbox event can produce the first markdown without waiting for Thursday. The scheduler applies the marker filter before dispatching regenerations.
 
 ### Scheduled dispatch (via worker-scheduler)
 
@@ -103,17 +103,17 @@ In the current setup, `worker-scheduler` acts as the bulk entry point:
 
 1. An external **scheduled job** calls a weekday endpoint on the scheduler worker (today: `POST /schedule/every-thursday`).
 2. The scheduler verifies the request signature, resolves the flow registered for that weekday, and runs `generateWardrobePanoramaFlow`.
-3. The flow queries users with at least **15 clothing items**, keeps only those with the wardrobe-update cache marker, and publishes one queue message per filtered user. It does **not** publish for users who fail either check.
+3. The flow queries users with at least **15 clothing items**, keeps only those who already have a `wardrobe_panorama` row and the wardrobe-update cache marker, and drops anyone with a PENDING `generate-wardrobe-panorama` outbox row. It publishes one queue message per remaining user. First generation is not dispatched here.
 
 The weekday, schedule expression, and endpoint are configured in the external scheduler and the scheduler's flow registry — not in this workflow. Changing the schedule does not require changes to `generate-wardrobe-panorama`.
 
 ### Eligible users (scheduler)
 
-The scheduler selects users who have at least **15** rows in `clothing_items`. This avoids considering wardrobes too small to produce a meaningful panorama.
+The scheduler selects users who have at least **15** rows in `clothing_items` **and** an existing `wardrobe_panorama` row. First generation is owned by the web app's `generate-wardrobe-panorama` outbox event (`4e8b1c6a-2f47-4d9e-a3b5-7c1d0e6f8a92`, broker `QStash`), routed by `worker-outbox-events` to this endpoint.
 
-It then filters that set to users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present (set by the web app when the wardrobe changes). Only users who meet **both** requirements receive a queue message. Users under 15 pieces are never dispatched, so the update marker stays until a later Thursday when the wardrobe is large enough.
+It then keeps users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present and who do not already have a PENDING `generate-wardrobe-panorama` outbox row. That last filter prevents a double publish when first generation is still in flight. Users under 15 pieces are never dispatched; the update marker stays until a later Thursday when the wardrobe is large enough.
 
-The workflow still re-checks the marker at step 1 as a safety gate (e.g. for ad-hoc triggers or races between dispatch and execution). It does not re-count clothing items.
+The workflow still re-checks the marker (or first-generation absence of a panorama) at step 1 as a safety gate. It does not re-count clothing items.
 
 ### Message dispatch
 
@@ -177,9 +177,10 @@ wardrobe-update-check:{userId}--wardrobe-panorama
 
 | Result | Behavior |
 |---|---|
-| Marker present | Returns `true`; workflow continues |
-| Marker absent | Returns `false`; workflow exits (no-op) |
-| Cache unavailable | Returns `false` (same as absent) |
+| Marker present | Returns `true`; workflow continues (regeneration) |
+| Marker absent, no `wardrobe_panorama` row | Returns `true`; workflow continues (first generation) |
+| Marker absent, panorama already exists | Returns `false`; workflow exits (no-op) |
+| Cache unavailable | Treated as marker absent; first generation still runs when no panorama exists |
 
 This step is the **execution gate** between "message received" and "work performed".
 
@@ -591,11 +592,11 @@ Unit and integration tests cover the workflow's critical paths:
 | `tests/unit/compose-search-params.test.ts` | Size category enrichment from shopping prefs |
 | `tests/unit/enqueue-shopping-suggestions-step.test.ts` | Outbox insert + QStash batch trigger |
 | `tests/unit/outbox-publish.test.ts` | WORKER_OUTBOX_EVENTS_URL + batchJSON |
-| `tests/unit/check-wardrobe-update-step.test.ts` | Step 1 marker gate |
+| `tests/unit/check-wardrobe-update-step.test.ts` | Step 1 marker gate and first-generation fallback |
 | `tests/unit/wardrobe-panorama-cache.test.ts` | Cache key helpers |
 | `tests/unit/invalidate-wardrobe-panorama-cache-step.test.ts` | Step 5 behavior |
 | `tests/unit/set-wardrobe-panorama-notification-step.test.ts` | Step 6 behavior |
-| `apps/worker-scheduler/tests/unit/generate-wardrobe-panorama-flow.test.ts` | Scheduler fan-out + cache filter |
+| `apps/worker-scheduler/tests/unit/generate-wardrobe-panorama-flow.test.ts` | Scheduler fan-out, existing-panorama filter, pending-outbox exclusion |
 | `apps/worker-scheduler/tests/unit/wardrobe-panorama-cache.test.ts` | Scheduler update-marker filter |
 
 Run from `apps/worker-ai-workflows/`:

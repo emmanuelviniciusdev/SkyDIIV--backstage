@@ -29,6 +29,17 @@ interface WardrobePanoramaRow {
 export class SqlWardrobePanoramaRepository {
   constructor(private readonly writeDb: postgres.Sql, private readonly readDb?: postgres.Sql) {}
 
+  async existsForUser(userId: string): Promise<boolean> {
+    const reader = this.readDb ?? this.writeDb
+    const rows = await reader<{ user_id: string }[]>`
+      SELECT user_id
+      FROM wardrobe_panorama
+      WHERE user_id = ${userId}
+      LIMIT 1
+    `
+    return rows.length > 0
+  }
+
   async findById(id: string): Promise<WardrobePanoramaRecord | null> {
     const reader = this.readDb ?? this.writeDb
     const rows = await reader<WardrobePanoramaRow[]>`

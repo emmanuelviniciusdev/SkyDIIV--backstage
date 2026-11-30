@@ -80,13 +80,15 @@ Returns `{ flow: "weekly-outfits", dispatched: <count> }`.
 **Workflow doc:** [WARDROBE_PANORAMA_WORKFLOW.md](../worker-ai-workflows/docs/WARDROBE_PANORAMA_WORKFLOW.md)
 
 1. Queries users with at least **15** clothing items in `clothing_items`
-2. Keeps only users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present (set by the web app when the wardrobe changes)
-3. Publishes one signed queue message per filtered user (`{ userId }`) to `{WORKER_AI_WORKFLOWS_URL}/generate-wardrobe-panorama`
-4. Messages are batched in groups of 100
+2. Keeps only users who already have a `wardrobe_panorama` row (first generation is the web app outbox event, routed by `worker-outbox-events`)
+3. Keeps only users whose `wardrobe-update-check:{userId}--wardrobe-panorama` cache marker is present (set by the web app when the wardrobe changes)
+4. Drops users who already have a PENDING `generate-wardrobe-panorama` outbox row so this flow cannot publish the same generation twice
+5. Publishes one signed queue message per remaining user (`{ userId }`) to `{WORKER_AI_WORKFLOWS_URL}/generate-wardrobe-panorama`
+6. Messages are batched in groups of 100
 
 Returns `{ flow: "generate-wardrobe-panorama", dispatched: <count> }`.
 
-> The flow does not publish a queue message unless both conditions hold. Users under 15 pieces are never dispatched; the update marker stays until a later Thursday when the wardrobe is large enough. The downstream workflow still re-checks the cache marker at step 1 as a safety gate.
+> Thursday only regenerates existing panoramas. Users under 15 pieces, without a panorama, without the update marker, or with a PENDING first-generation outbox event are never dispatched here. The downstream workflow still re-checks the cache marker (or first-generation absence of a panorama) at step 1 as a safety gate.
 
 ### `neon-database-snapshot`
 
