@@ -32,24 +32,27 @@ describe("renderEmailStep", () => {
     delete process.env.EMAIL_REPLY_TO
   })
 
-  it("returns a rendered email in the user's locale with a fixed English subject", async () => {
+  it("returns a rendered email in the user's locale with a localized subject", async () => {
     const email = await renderEmailStep(payload)
 
     expect(mockResolveUserLocale).toHaveBeenCalledWith("user-1")
     expect(email.locale).toBe("en-US")
     expect(email.to).toBe("jane@example.com")
     expect(email.from).toBe("SkyDIIV <no-reply@skydiiv.space>")
-    expect(email.subject).toBe("you're in — SkyDIIV")
-    expect(email.html).toContain("hey, Jane.")
-    expect(email.text).toContain("start now")
+    expect(email.subject).toBe("welcome to SkyDIIV ヾ( ˃ᴗ˂ )◞")
+    expect(email.html).toContain("hey, Jane!! welcome to ")
+    expect(email.html).toContain(">SkyDIIV</span>")
+    expect(email.text).toContain("access wardrobe →")
     expect(email.replyTo).toBeUndefined()
   })
 
   it("uses pt-BR copy when the user locale resolves to pt-BR", async () => {
     mockResolveUserLocale.mockResolvedValueOnce("pt-BR")
     const email = await renderEmailStep(payload)
-    expect(email.html).toContain("oi, Jane.")
-    expect(email.html).toContain("começar agora")
+    expect(email.subject).toBe("bem-vindx ao SkyDIIV ヾ( ˃ᴗ˂ )◞")
+    expect(email.html).toContain("olá, Jane!! bem-vindx ao ")
+    expect(email.html).toContain(">SkyDIIV</span>")
+    expect(email.html).toContain("acessar guarda-roupa →")
   })
 
   it("includes the Reply-To when EMAIL_REPLY_TO is set", async () => {
