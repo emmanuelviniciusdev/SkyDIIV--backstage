@@ -19,7 +19,7 @@ flowchart LR
     RESEND["Resend\n(transactional email)"]
     DB[("user_notifications\nNeon PostgreSQL")]
 
-    WEB -->|"outbox: email--welcome"| OUTBOX
+    WEB -->|"outbox: welcome-email"| OUTBOX
     OUTBOX -->|"publishJSON(payload)"| NOTIF
     NOTIF -->|"send welcome email"| RESEND
     NOTIF -->|"INSERT status=success"| DB

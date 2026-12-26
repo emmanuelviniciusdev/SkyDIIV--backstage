@@ -15,7 +15,7 @@ export type { EmailWelcomePayload } from "./types"
  * email--welcome — Upstash Workflow (Cloudflare Workers)
  *
  * Triggered by `worker-outbox-events` when the SkyDIIV web app records a
- * `email--welcome / user-account-creation` outbox event on user registration.
+ * `welcome-email` outbox event on user registration.
  *
  * Steps:
  *   render-email        → build the branded welcome email (Resend template)

@@ -223,7 +223,7 @@ Set via `wrangler secret put <KEY>` in production, or `.dev.vars` locally. See `
 | `DATABASE_URL` | Reading and updating status on rows in `outbox_events` |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Processing lock (or `REDIS_URL` as alternative) |
 | `WORKER_SYNC_URL` | Dispatch target for event `language-changed` (QStash) |
-| `WORKER_NOTIFICATION_URL` | Dispatch target for event `user-account-created` (QStash) |
+| `WORKER_NOTIFICATION_URL` | Dispatch target for event `welcome-email` (QStash) |
 | `WORKER_AI_WORKFLOWS_URL` | Dispatch target for automatic-thrifting, generate-weekly-outfits, and generate-wardrobe-panorama workflows (QStash). Origin only — no path. |
 | `CF_ACCOUNT_ID` | Cloudflare account for CF Queues publish |
 | `CF_SCRAPE_SHOPP_SUGG_QUEUE_ID` | Queue ID for `scrape-shopping-suggestions` |

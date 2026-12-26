@@ -88,9 +88,9 @@ describe("dispatch", () => {
     expect(mockPublishJSON.mock.calls[0]![0]).toMatchObject({ body: payload })
   })
 
-  // ── user-account-created + QStash ──────────────────────────────────────────
+  // ── welcome-email + QStash ─────────────────────────────────────────────────
 
-  it("publishes to worker-notification /email--welcome for user-account-created on QStash", async () => {
+  it("publishes to worker-notification /email--welcome for welcome-email on QStash", async () => {
     mockPublishJSON.mockResolvedValueOnce({})
     const payload = {
       user_id: "user-3",
@@ -99,8 +99,8 @@ describe("dispatch", () => {
       email: "jane@example.com",
     }
     const event = makeEvent({
-      event_id: "5fddc99f-6345-4bce-9c25-d985f1191c7d",
-      event_name: OUTBOX_ROUTES.USER_ACCOUNT_CREATED_QSTASH.eventName,
+      event_id: "271fb637-983c-4a3d-9f66-9e5ba9436bc3",
+      event_name: OUTBOX_ROUTES.WELCOME_EMAIL_QSTASH.eventName,
       broker_name: BROKER_NAMES.QSTASH,
       payload,
     })
@@ -117,12 +117,36 @@ describe("dispatch", () => {
   it("throws when WORKER_NOTIFICATION_URL is not set", async () => {
     delete process.env.WORKER_NOTIFICATION_URL
     const event = makeEvent({
-      event_name: OUTBOX_ROUTES.USER_ACCOUNT_CREATED_QSTASH.eventName,
+      event_name: OUTBOX_ROUTES.WELCOME_EMAIL_QSTASH.eventName,
       broker_name: BROKER_NAMES.QSTASH,
     })
 
     await expect(dispatch(event)).rejects.toThrow(
       "WORKER_NOTIFICATION_URL environment variable is not set",
+    )
+    expect(mockPublishJSON).not.toHaveBeenCalled()
+  })
+
+  it("does not treat user-account-created as a known route", async () => {
+    const event = makeEvent({
+      event_name: "user-account-created",
+      broker_name: BROKER_NAMES.QSTASH,
+    })
+
+    await expect(dispatch(event)).rejects.toThrow(
+      "Unknown outbox route: event_name=user-account-created, broker_name=QStash",
+    )
+    expect(mockPublishJSON).not.toHaveBeenCalled()
+  })
+
+  it("does not treat user-account-creation as a known route", async () => {
+    const event = makeEvent({
+      event_name: "user-account-creation",
+      broker_name: BROKER_NAMES.QSTASH,
+    })
+
+    await expect(dispatch(event)).rejects.toThrow(
+      "Unknown outbox route: event_name=user-account-creation, broker_name=QStash",
     )
     expect(mockPublishJSON).not.toHaveBeenCalled()
   })

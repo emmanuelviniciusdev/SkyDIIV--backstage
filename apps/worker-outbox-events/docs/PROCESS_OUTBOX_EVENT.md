@@ -191,7 +191,7 @@ Routing logic lives in `src/lib/dispatcher.ts`. The `dispatch()` function switch
 | `event_name` | `broker_name` | Downstream | How | Secrets |
 |---|---|---|---|---|
 | `language-changed` | `QStash` | `worker-sync` `POST /sync/language` | QStash `publishJSON` | `WORKER_SYNC_URL` |
-| `user-account-created` | `QStash` | `worker-notification` `POST /email--welcome` | QStash `publishJSON` | `WORKER_NOTIFICATION_URL` |
+| `welcome-email` (catalog id `271fb637-983c-4a3d-9f66-9e5ba9436bc3`) | `QStash` | `worker-notification` `POST /email--welcome` | QStash `publishJSON` | `WORKER_NOTIFICATION_URL` |
 | `generate-search-terms-products-scraping` | `QStash` | `worker-ai-workflows` `POST /generate-search-terms-products-scraping` | QStash `publishJSON` | `WORKER_AI_WORKFLOWS_URL` (origin only) |
 | `analyze-scraped-products-results` | `QStash` | `worker-ai-workflows` `POST /analyze-scraped-products-results` | QStash `publishJSON` | `WORKER_AI_WORKFLOWS_URL` (origin only) |
 | `generate-weekly-outfits` | `QStash` | `worker-ai-workflows` `POST /generate-weekly-outfits` | QStash `publishJSON` | `WORKER_AI_WORKFLOWS_URL` (origin only) |

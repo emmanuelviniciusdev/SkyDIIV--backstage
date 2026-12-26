@@ -12,7 +12,7 @@ The **email--welcome** workflow sends the SkyDIIV welcome email to a newly-regis
 **Endpoint:** `POST /email--welcome`
 **Payload:** `{ "user_id": "<uuid>", "first_name": "Jane", "last_name": "Doe", "email": "jane@example.com" }`
 
-It is a consumer of SkyDIIV's Transactional Outbox Pattern: on user registration the web app records an `email--welcome / user-account-creation` outbox event; `worker-outbox-events` dispatches it here.
+It is a consumer of SkyDIIV's Transactional Outbox Pattern: on user registration the web app records a `welcome-email` outbox event (id `271fb637-983c-4a3d-9f66-9e5ba9436bc3`, broker `QStash`); `worker-outbox-events` dispatches it here.
 
 ---
 
@@ -30,7 +30,7 @@ graph TD
     WEB --> TX --> OUTBOXDB
     WEB -->|"publishJSON({ outboxEventId })"| MQ
     MQ --> OUTBOX
-    OUTBOX -->|"flow = email--welcome\npublishJSON(payload)"| NOTIF
+    OUTBOX -->|"event = welcome-email\npublishJSON(payload)"| NOTIF
 
     NOTIF --> S1["1. render-email\n(Resend template)"]
     S1 --> S2["2. send-email\n(EmailProvider.send)"]
@@ -44,11 +44,11 @@ graph TD
 
 ## Trigger
 
-The workflow is triggered by `worker-outbox-events`, which routes outbox rows by `flow`:
+The workflow is triggered by `worker-outbox-events`, which routes outbox rows by `(event_name, broker_name)`:
 
-| `flow` | Downstream | Endpoint | URL secret |
-|---|---|---|---|
-| `email--welcome` | `worker-notification` | `POST /email--welcome` | `WORKER_NOTIFICATION_URL` |
+| `event_name` | `broker_name` | Downstream | Endpoint | URL secret |
+|---|---|---|---|---|
+| `welcome-email` | `QStash` | `worker-notification` | `POST /email--welcome` | `WORKER_NOTIFICATION_URL` |
 
 The outbox `payload` (written by the web app in `app/api/register/route.ts`) is forwarded verbatim as the workflow request body:
 

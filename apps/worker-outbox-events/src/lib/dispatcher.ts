@@ -29,8 +29,8 @@ export const OUTBOX_ROUTES = {
     eventName: "language-changed",
     brokerName: BROKER_NAMES.QSTASH,
   },
-  USER_ACCOUNT_CREATED_QSTASH: {
-    eventName: "user-account-created",
+  WELCOME_EMAIL_QSTASH: {
+    eventName: "welcome-email",
     brokerName: BROKER_NAMES.QSTASH,
   },
   SCRAPE_SHOPPING_SUGGESTIONS_CF_QUEUES: {
@@ -91,8 +91,8 @@ export async function dispatch(event: OutboxEventRow): Promise<void> {
       break
     }
     case outboxRouteKey(
-      OUTBOX_ROUTES.USER_ACCOUNT_CREATED_QSTASH.eventName,
-      OUTBOX_ROUTES.USER_ACCOUNT_CREATED_QSTASH.brokerName,
+      OUTBOX_ROUTES.WELCOME_EMAIL_QSTASH.eventName,
+      OUTBOX_ROUTES.WELCOME_EMAIL_QSTASH.brokerName,
     ): {
       const client = getQStashClient()
       const url = resolveWorkerNotificationUrl("/email--welcome")
